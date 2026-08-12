@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TappyLine - ระบบจองคิวผ่าน QR Code แบบ Real-time</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts Kanit & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- QRCode.js Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+    <script src="./config.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        kanit: ['Kanit', 'sans-serif'],
+                        sans: ['Inter', 'Kanit', 'sans-serif']
+                    },
+                    colors: {
+                        brand: {
+                            50: '#ecfdf5',
+                            100: '#d1fae5',
+                            500: '#10b981',
+                            600: '#059669',
+                            700: '#047857',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Kanit', sans-serif; }
+        .pulse-glow {
+            animation: pulse-glow 2s infinite;
+        }
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
+            50% { box-shadow: 0 0 0 12px rgba(16, 185, 129, 0); }
+        }
+        .call-pulse {
+            animation: call-pulse 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        @keyframes call-pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.05); opacity: 0.9; }
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800 antialiased flex flex-col justify-between selection:bg-emerald-500 selection:text-white">
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-40 shadow-sm">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+            <!-- Brand Logo -->
+            <div class="flex items-center gap-3 cursor-pointer" onclick="goHome()">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 via-teal-600 to-cyan-600 text-white flex items-center justify-center font-bold text-xl shadow-md shadow-emerald-500/20">
+                    <i class="fa-solid fa-bolt"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-extrabold text-slate-900 text-lg tracking-tight font-sans">Tappy<span class="text-emerald-600">Line</span></span>
+                        <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">LIVE</span>
+                    </div>
+                    <p id="navSubtitle" class="text-xs text-slate-500 font-medium">ระบบจองคิวออนไลน์ ไร้สัมผัส ไม่ต้องโหลดแอป</p>
+                </div>
+            </div>
+
+            <!-- Top Header Actions -->
+            <div class="flex items-center gap-2">
+                <div id="vendorNavActions" class="hidden flex items-center gap-2">
+                    <button onclick="openQRModal()" class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-semibold transition flex items-center gap-2 shadow-sm">
+                        <i class="fa-solid fa-qrcode text-emerald-600"></i>
+                        <span class="hidden sm:inline">QR Code ร้านค้า</span>
+                    </button>
+                    <button onclick="openCustomerTab()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition flex items-center gap-2">
+                        <i class="fa-solid fa-mobile-screen-button text-slate-500"></i>
+                        <span class="hidden sm:inline">เปิดหน้าลูกค้า</span>
+                    </button>
+                </div>
+
+                <div id="customerNavEntrance" class="flex items-center">
+                    <button onclick="promptAdminPin()" class="text-xs text-slate-400 hover:text-slate-700 px-3 py-2 rounded-xl hover:bg-slate-100 transition flex items-center gap-1.5 font-medium" title="สำหรับเจ้าของร้าน">
+                        <i class="fa-solid fa-store text-slate-400"></i>
+                        <span class="text-xs">แผงควบคุมเจ้าของร้าน</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-6xl mx-auto px-4 py-6 flex-grow w-full">
+
+        <!-- ================= PAGE 0: LANDING / SETUP QUEUE VIEW ================= -->
+        <section id="setupView" class="max-w-xl mx-auto space-y-6 py-6">
+            <!-- Hero Card -->
+            <div class="text-center space-y-3">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                    <i class="fa-solid fa-sparkles"></i> สร้างคิวเสร็จใน 10 วินาที ไม่ต้องลงทะเบียน
+                </div>
+                <h1 class="text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight">
+                    ระบบจัดการคิวออนไลน์ <br><span class="text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 to-teal-600">สแกนรับคิวผ่าน QR Code</span>
+                </h1>
+                <p class="text-sm text-slate-500 max-w-md mx-auto">
+                    สำหรับร้านอาหาร ร้านค้า คลินิก หรืออีเวนต์ ให้ลูกค้าสแกนรับคิว ติดตามสถานะ Real-time บนมือถือ
+                </p>
+            </div>
+
+            <!-- Setup Form Card -->
+            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xl p-6 sm:p-8 space-y-5">
+                <h2 class="font-bold text-slate-800 text-lg flex items-center gap-2 border-b border-slate-100 pb-3">
+                    <i class="fa-solid fa-plus-circle text-emerald-600"></i>
+                    สร้างคิวใหม่สำหรับร้านของคุณ
+                </h2>
+
+                <form onsubmit="handleCreateQueue(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">
+                            ชื่อร้านค้า / ธุรกิจของคุณ <span class="text-rose-500">*</span>
+                        </label>
+                        <div class="relative">
+                            <i class="fa-solid fa-shop absolute left-3.5 top-3.5 text-slate-400 text-sm"></i>
+                            <input type="text" id="setupBizName" required placeholder="เช่น ชาตรามือ สาขาเซ็นทรัล, คลินิกหมอสมชาย"
+                                class="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">
+                            รหัส PIN ป้องกันสำหรับ Admin (ตัวเลข 4-6 หลัก) <span class="text-rose-500">*</span>
+                        </label>
+                        <div class="relative">
+                            <i class="fa-solid fa-lock absolute left-3.5 top-3.5 text-slate-400 text-sm"></i>
+                            <input type="password" id="setupPin" required maxlength="6" pattern="[0-9]{4,6}" placeholder="ค่าเริ่มต้น: 1234" value="1234"
+                                class="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium tracking-widest">
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-1">ใช้สำหรับเข้าสู่ระบบจัดการคิวของร้าน ป้องกันผู้อื่นแอบเข้าถึง</p>
+                    </div>
+
+                    <button type="submit" class="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold py-3.5 px-6 rounded-2xl shadow-lg shadow-emerald-600/25 transition duration-200 flex items-center justify-center gap-2 text-sm">
+                        <i class="fa-solid fa-rocket"></i>
+                        <span>เปิดใช้งานคิวและรับ QR Code ทันที</span>
+                    </button>
+                </form>
+            </div>
+        </section>
+
+
+        <!-- ================= PAGE 1: VENDOR / ADMIN DASHBOARD VIEW ================= -->
+        <section id="adminView" class="hidden space-y-6">
+            <!-- Business Header Banner -->
+            <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-teal-950 p-6 rounded-3xl text-white shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 relative overflow-hidden">
+                <div class="space-y-1 relative z-10">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold">
+                            <i class="fa-solid fa-store mr-1"></i> ผู้ดูแลระบบ (Admin)
+                        </span>
+                        <span id="adminBizNameTag" class="text-slate-300 text-xs font-medium">--</span>
+                    </div>
+                    <h2 id="adminBizTitle" class="text-2xl sm:text-3xl font-extrabold tracking-tight">--</h2>
+                    <p class="text-xs text-slate-400">รายการจองคิวจะถูกเรียงลำดับจากคนแรกไปคนสุดท้ายอย่างสมบูรณ์</p>
+                </div>
+
+                <!-- Action Controls -->
+                <div class="flex items-center gap-2 flex-wrap relative z-10">
+                    <button onclick="openQRModal()" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition flex items-center gap-2 shadow-lg shadow-emerald-500/20">
+                        <i class="fa-solid fa-qrcode"></i>
+                        <span>แสดง / พิมพ์ QR Code</span>
+                    </button>
+                    <button onclick="playChimeSound()" title="ทดสอบเสียงกระดิ่ง" class="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium backdrop-blur-md transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-volume-high text-emerald-400"></i>
+                        <span>ทดสอบเสียง</span>
+                    </button>
+                    <button onclick="resetAllQueuesConfirm()" class="px-3.5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-medium transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-arrow-rotate-right"></i>
+                        <span>รีเซ็ตคิวทั้งหมด</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats Bar -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center text-xl font-bold">
+                        <i class="fa-solid fa-clock-rotate-left"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">กำลังรอคิว</p>
+                        <h3 id="statWaiting" class="text-2xl font-black text-slate-800">0 คิว</h3>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl font-bold">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">บริการเสร็จแล้ว</p>
+                        <h3 id="statCompleted" class="text-2xl font-black text-slate-800">0 คิว</h3>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl font-bold">
+                        <i class="fa-solid fa-users"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">คิวทั้งหมดวันนี้</p>
+                        <h3 id="statTotal" class="text-2xl font-black text-slate-800">0 คิว</h3>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Dashboard Main Content Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+                <!-- Left Column: Current Active Queues (2 Cols) -->
+                <div class="lg:col-span-2 space-y-4">
+                    <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+                        <div class="p-5 border-b border-slate-100 flex justify-between items-center gap-3">
+                            <div>
+                                <h3 class="font-bold text-slate-800 text-lg flex items-center gap-2">
+                                    <i class="fa-solid fa-list-ol text-emerald-600"></i>
+                                    ลำดับคิวปัจจุบัน (คิวแรกไปคนสุดท้าย)
+                                </h3>
+                                <p class="text-xs text-slate-400">อัปเดตแบบ Real-time ทันทีเมื่อมีคนสแกนจองเข้ามา</p>
+                            </div>
+                        </div>
+
+                        <!-- Queue List Render Target -->
+                        <div id="adminQueueContainer" class="divide-y divide-slate-100 min-h-[250px] max-h-[600px] overflow-y-auto">
+                            <!-- Injected by JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Current Called Queue & Customer Data History (1 Col) -->
+                <div class="space-y-6">
+                    <!-- Current Active Calling Box -->
+                    <div class="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm text-center relative overflow-hidden">
+                        <span class="inline-block px-3 py-1 bg-amber-100 text-amber-800 text-xs font-extrabold rounded-full mb-3">
+                            <i class="fa-solid fa-bullhorn mr-1"></i> คิวที่กำลังเรียกให้บริการ
+                        </span>
+                        
+                        <div id="callingCardContent" class="py-2">
+                            <h3 id="currentCallingNumber" class="text-5xl font-black text-slate-900 tracking-tight my-1">--</h3>
+                            <p id="currentCallingName" class="text-slate-500 font-semibold text-sm">ยังไม่มีการเรียกคิว</p>
+                        </div>
+
+                        <!-- Quick Control Buttons for Currently Called Queue -->
+                        <div id="callingActionBox" class="mt-4 pt-4 border-t border-slate-100 flex gap-2 justify-center hidden">
+                            <button id="btnRecallCurrent" onclick="" class="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20">
+                                <i class="fa-solid fa-bell"></i> เรียกซ้ำ
+                            </button>
+                            <button id="btnCompleteCurrent" onclick="" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20">
+                                <i class="fa-solid fa-check"></i> เสร็จสิ้น
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Customer Data History & CSV Export -->
+                    <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+                                    <i class="fa-solid fa-database text-teal-600"></i>
+                                    ประวัติการเก็บข้อมูลผู้จอง
+                                </h3>
+                                <p class="text-[11px] text-slate-400">บันทึกชื่อ, เบอร์โทร, การชำระเงิน</p>
+                            </div>
+                            <button onclick="exportCSV()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5 border border-emerald-200/60 shadow-sm">
+                                <i class="fa-solid fa-file-csv"></i> Export CSV
+                            </button>
+                        </div>
+
+                        <!-- History List Container -->
+                        <div id="historyListContainer" class="space-y-2 max-h-64 overflow-y-auto pr-1 text-xs">
+                            <!-- Injected by JS -->
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+
+        <!-- ================= PAGE 2: CUSTOMER VIEW ================= -->
+        <section id="customerView" class="hidden max-w-md mx-auto space-y-6">
+
+            <!-- Step A: Customer Booking Form -->
+            <div id="customerFormStep" class="bg-white rounded-3xl border border-slate-200/80 shadow-xl p-6 sm:p-7 space-y-5">
+                <div class="text-center space-y-1">
+                    <span class="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto text-2xl font-bold mb-3 shadow-inner">
+                        <i class="fa-solid fa-clipboard-list"></i>
+                    </span>
+                    <h2 class="text-2xl font-bold text-slate-900" id="customerFormBizTitle">ลงทะเบียนรับคิว</h2>
+                    <p class="text-xs text-slate-500">กรุณากรอกข้อมูลเพื่อรับหมายเลขคิวเข้ารับบริการ</p>
+                </div>
+
+                <form id="bookingForm" onsubmit="handleCustomerSubmit(event)" class="space-y-4">
+                    <!-- Customer Name -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">
+                            ชื่อ - นามสกุล <span class="text-rose-500">*</span>
+                        </label>
+                        <div class="relative">
+                            <i class="fa-solid fa-user absolute left-3.5 top-3.5 text-slate-400 text-sm"></i>
+                            <input type="text" id="custName" required placeholder="เช่น คุณสมชาย ใจดี"
+                                class="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium">
+                        </div>
+                    </div>
+
+                    <!-- Customer Phone -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">
+                            เบอร์โทรศัพท์ <span class="text-rose-500">*</span>
+                        </label>
+                        <div class="relative">
+                            <i class="fa-solid fa-phone absolute left-3.5 top-3.5 text-slate-400 text-sm"></i>
+                            <input type="tel" id="custPhone" required pattern="[0-9]{9,10}" placeholder="เช่น 0812345678"
+                                class="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium">
+                        </div>
+                    </div>
+
+                    <!-- Customer Note -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">
+                            หมายเหตุ / รายละเอียดเพิ่มเติม
+                        </label>
+                        <div class="relative">
+                            <i class="fa-solid fa-comment-dots absolute left-3.5 top-3.5 text-slate-400 text-sm"></i>
+                            <textarea id="custNote" rows="2" placeholder="ระบุจำนวนคน เมนูอาหาร หรือคำขอพิเศษเพิ่มเติม (ถ้ามี)"
+                                class="w-full pl-10 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition font-medium"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Payment Choice -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-2">
+                            ช่องทางการชำระเงิน <span class="text-rose-500">*</span>
+                        </label>
+                        <div class="grid grid-cols-2 gap-3">
+                            <label class="cursor-pointer">
+                                <input type="radio" name="paymentOption" value="เงินสด" checked class="peer sr-only">
+                                <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-center peer-checked:bg-emerald-50 peer-checked:border-emerald-500 peer-checked:text-emerald-700 transition">
+                                    <i class="fa-solid fa-money-bill-wave text-xl mb-1 block"></i>
+                                    <span class="text-xs font-bold block">เงินสด</span>
+                                </div>
+                            </label>
+                            <label class="cursor-pointer">
+                                <input type="radio" name="paymentOption" value="โอนเงิน" class="peer sr-only">
+                                <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-center peer-checked:bg-emerald-50 peer-checked:border-emerald-500 peer-checked:text-emerald-700 transition">
+                                    <i class="fa-solid fa-building-columns text-xl mb-1 block"></i>
+                                    <span class="text-xs font-bold block">โอนเงิน / QR</span>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Submit Button -->
+                    <button type="submit" class="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold py-3.5 px-4 rounded-2xl shadow-lg shadow-emerald-600/25 transition duration-200 flex items-center justify-center gap-2 text-sm">
+                        <i class="fa-solid fa-paper-plane"></i>
+                        <span>กดบันทึกยืนยันจองคิว</span>
+                    </button>
+                </form>
+            </div>
+
+            <!-- Step B: Live Queue Ticket Screen -->
+            <div id="customerTicketStep" class="hidden bg-white rounded-3xl border border-slate-200/80 shadow-2xl overflow-hidden">
+                <!-- Status Header -->
+                <div id="ticketHeaderBg" class="bg-emerald-600 p-7 text-white text-center space-y-2 relative transition-all duration-300">
+                    <span id="ticketStatusBadge" class="inline-block px-3.5 py-1 bg-white/20 backdrop-blur-md text-white text-xs font-bold rounded-full">
+                        <i class="fa-solid fa-circle-notch fa-spin mr-1"></i> กำลังรอคิวของคุณ
+                    </span>
+                    <p class="text-xs text-emerald-100">หมายเลขคิวของคุณคือ</p>
+                    <h2 id="ticketQueueNumber" class="text-6xl font-black tracking-tight my-2">A-000</h2>
+                    <p id="ticketCustomerName" class="text-sm font-semibold text-emerald-100">คุณสมชาย</p>
+                </div>
+
+                <!-- Ticket Content Body -->
+                <div class="p-6 space-y-5">
+                    <!-- Wait Counters -->
+                    <div class="grid grid-cols-2 gap-3 text-center">
+                        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                            <span class="text-[11px] text-slate-400 block font-semibold uppercase">กำลังเรียกคิวที่</span>
+                            <span id="ticketCurrentServing" class="text-2xl font-black text-slate-800">--</span>
+                        </div>
+                        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                            <span class="text-[11px] text-slate-400 block font-semibold uppercase">คิวก่อนหน้าคุณ</span>
+                            <span id="ticketQueuesAhead" class="text-2xl font-black text-emerald-600">0 คิว</span>
+                        </div>
+                    </div>
+
+                    <!-- Live Call Alert Notification Card -->
+                    <div id="ticketCalledAlert" class="hidden bg-amber-500 text-white p-5 rounded-2xl text-center space-y-2 shadow-xl border-2 border-amber-300 call-pulse">
+                        <div class="text-2xl font-black flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-bell fa-bounce"></i> ถึงคิวของคุณแล้ว!
+                        </div>
+                        <p class="text-xs text-amber-100 font-medium">กรุณาแสดงหน้าจอนี้แก่เจ้าหน้าที่เพื่อเข้ารับบริการทันที</p>
+                    </div>
+
+                    <!-- Booking Summary Info -->
+                    <div class="bg-slate-50 p-4 rounded-2xl space-y-2 text-xs text-slate-600 border border-slate-100">
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">เบอร์โทรศัพท์:</span>
+                            <span id="ticketPhone" class="font-bold text-slate-700">--</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">วิธีชำระเงิน:</span>
+                            <span id="ticketPayment" class="font-bold text-slate-700">--</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">หมายเหตุ:</span>
+                            <span id="ticketNote" class="font-bold text-slate-700">--</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">เวลาที่จอง:</span>
+                            <span id="ticketTime" class="font-bold text-slate-700">--</span>
+                        </div>
+                    </div>
+
+                    <!-- Action Button -->
+                    <div class="pt-2">
+                        <button onclick="resetCustomerTicket()" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 px-4 rounded-2xl text-xs transition">
+                            <i class="fa-solid fa-plus-circle mr-1"></i> จองคิวเพิ่ม / ทำรายการใหม่
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+    </main>
+
+    <!-- Footer Footer -->
+    <footer class="bg-white border-t border-slate-200/80 py-4 text-center text-xs text-slate-400 mt-8">
+        <p>© 2026 TappyLine - Virtual Queue Management System</p>
+    </footer>
+
+    <!-- MODAL 1: Display & Print QR Code Modal -->
+    <div id="qrModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl relative animate-in fade-in zoom-in">
+            <button onclick="closeQRModal()" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <div class="space-y-1">
+                <h3 class="font-bold text-lg text-slate-800">QR Code สแกนรับคิว</h3>
+                <p class="text-xs text-slate-500">ตั้งวางไว้หน้าเคาน์เตอร์เพื่อให้ลูกค้าสแกนรับคิวบนมือถือ</p>
+            </div>
+
+            <div class="p-4 bg-slate-50 border border-slate-200 rounded-2xl inline-block mx-auto shadow-inner">
+                <div id="qrcodeCanvas" class="flex justify-center"></div>
+            </div>
+
+            <p id="qrBizTitleDisplay" class="font-bold text-slate-800 text-sm">--</p>
+            <input id="customerQrLink" readonly class="w-full text-[11px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-500 text-center" />
+
+            <div class="grid grid-cols-3 gap-2">
+                <button onclick="copyCustomerLink()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-link"></i> คัดลอกลิงก์
+                </button>
+                <button onclick="downloadQR()" class="flex-1 bg-sky-600 hover:bg-sky-700 text-white font-bold py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-download"></i> ดาวน์โหลด
+                </button>
+                <button onclick="window.print()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20">
+                    <i class="fa-solid fa-print"></i> พิมพ์ QR
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Security PIN Login Modal -->
+    <div id="pinModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-3xl max-w-xs w-full p-6 text-center space-y-4 shadow-2xl relative">
+            <button onclick="closePinModal()" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+            
+            <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto text-xl shadow-inner">
+                <i class="fa-solid fa-shield-halved"></i>
+            </div>
+            
+            <div>
+                <h3 class="font-bold text-slate-800 text-base">เข้าสู่ระบบ Admin ร้านค้า</h3>
+                <p class="text-xs text-slate-500 mt-1">กรุณากรอกรหัส PIN (ค่าเริ่มต้น: <span class="font-bold text-slate-700"></span>)</p>
+            </div>
+
+            <form onsubmit="handlePinCheck(event)" class="space-y-3">
+                <input type="password" id="inputAdminPin" maxlength="6" autofocus placeholder="PIN" 
+                       class="w-full text-center tracking-widest text-xl font-bold py-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 focus:outline-none bg-slate-50">
+                <p id="pinErrorText" class="text-xs text-rose-500 hidden font-bold"><i class="fa-solid fa-circle-exclamation mr-1"></i>รหัส PIN ไม่ถูกต้อง</p>
+                <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs transition shadow-md shadow-emerald-600/20">
+                    ยืนยันเข้าสู่ระบบ Admin
+                </button>
+            </form>
+        </div>
+    </div>
+
+
+    <script>
+        // Firebase Cloud Firestore configuration (single shop)
+        const STORAGE_KEY_MY_TICKET = 'tappyline_my_ticket_id';
+        const SHOP_ID = window.APP_CONFIG?.SHOP_ID || 'pcschool';
+        const FIREBASE_CONFIG = window.APP_CONFIG?.FIREBASE_CONFIG || null;
+        const SHOP_NAME = window.APP_CONFIG?.SHOP_NAME || 'วิน';
+        const ADMIN_PIN = window.APP_CONFIG?.ADMIN_PIN || '1234';
+        let db = null;
+        let unsubscribeQueues = null;
+
+        let bizInfo = { name: SHOP_NAME, pin: ADMIN_PIN };
+        let queues = [];
+        let myTicketId = null;
+        let currentDateKey = getLocalDateKey();
+
+        function getLocalDateKey() {
+            const d = new Date();
+            const y = d.getFullYear();
+            const m = String(d.getMonth()+1).padStart(2,'0');
+            const day = String(d.getDate()).padStart(2,'0');
+            return `${y}-${m}-${day}`;
+        }
+
+        function initFirebase() {
+            if (!FIREBASE_CONFIG || !window.firebase) {
+                showCloudError('ยังไม่ได้ตั้งค่า Firebase: เปิด config.js แล้วใส่ Firebase Web App config');
+                return false;
+            }
+            try {
+                if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+                db = firebase.firestore();
+                return true;
+            } catch (e) {
+                showCloudError('เริ่มต้น Firebase ไม่สำเร็จ: ' + e.message);
+                return false;
+            }
+        }
+
+        // Sound: chime + Thai speech. Browser may require one user interaction first.
+        function speakQueue(number) {
+            try {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const u = new SpeechSynthesisUtterance(`ขอเชิญคิว ${number} ติดต่อที่เคาน์เตอร์ครับ`);
+                    u.lang = 'th-TH'; u.rate = 0.9; u.pitch = 1; u.volume = 1;
+                    window.speechSynthesis.speak(u);
+                }
+            } catch(e) { console.warn('Speech blocked', e); }
+        }
+
+        function playChimeSound() {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                const ctx = new AudioContext();
+                const now = ctx.currentTime;
+                [[523.25,0,0.35],[659.25,0.18,0.35],[783.99,0.36,0.28]].forEach(([freq,delay,gainValue])=>{
+                    const osc=ctx.createOscillator(), gain=ctx.createGain();
+                    osc.type='sine'; osc.frequency.value=freq;
+                    gain.gain.setValueAtTime(gainValue, now+delay);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now+delay+0.65);
+                    osc.connect(gain); gain.connect(ctx.destination);
+                    osc.start(now+delay); osc.stop(now+delay+0.65);
+                });
+                setTimeout(()=>ctx.close().catch(()=>{}),1400);
+            } catch(e) { console.warn('Audio blocked', e); }
+        }
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            myTicketId = localStorage.getItem(STORAGE_KEY_MY_TICKET);
+            if (initFirebase()) {
+                subscribeRealtime();
+            }
+            routeByUrlParams();
+        });
+
+        function queuesCollection() {
+            return db.collection('shops').doc(SHOP_ID).collection('queues');
+        }
+
+        function metaDoc() {
+            return db.collection('shops').doc(SHOP_ID).collection('meta').doc(currentDateKey);
+        }
+
+        function subscribeRealtime() {
+            if (!db || unsubscribeQueues) return;
+            unsubscribeQueues = queuesCollection()
+                .where('serviceDate','==',currentDateKey)
+                .orderBy('queueSeq','asc')
+                .onSnapshot(snapshot => {
+                    queues = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data(), createdAt: doc.data().createdAt?.toDate ? doc.data().createdAt.toDate().toISOString() : doc.data().createdAt }));
+                    renderViews();
+                }, error => showCloudError('รับข้อมูล Real-time ไม่สำเร็จ: ' + error.message));
+        }
+
+        async function createQueueCloud({name,phone,note,payment}) {
+            const ref = await db.runTransaction(async tx => {
+                const metaRef = metaDoc();
+                const metaSnap = await tx.get(metaRef);
+                const nextSeq = (metaSnap.exists ? (metaSnap.data().lastSeq || 0) : 0) + 1;
+                tx.set(metaRef, { lastSeq: nextSeq, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, {merge:true});
+                const qRef = queuesCollection().doc();
+                tx.set(qRef, {
+                    shopId: SHOP_ID, serviceDate: currentDateKey, queueSeq: nextSeq,
+                    queueNumber: `A-${String(nextSeq).padStart(3,'0')}`,
+                    name, phone, note: note || '', payment, status: 'waiting',
+                    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                return qRef;
+            });
+            return ref.id;
+        }
+
+        async function updateQueue(id, status) {
+            if (!db) return showCloudError('ยังไม่ได้เชื่อมต่อ Firebase');
+            await queuesCollection().doc(id).update({status, updatedAt: firebase.firestore.FieldValue.serverTimestamp()});
+        }
+
+        function showCloudError(message) {
+            console.error(message);
+            let el = document.getElementById('cloudErrorBanner');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'cloudErrorBanner';
+                el.className = 'fixed bottom-4 left-4 right-4 z-[100] max-w-xl mx-auto bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-2xl shadow-xl text-sm font-semibold';
+                document.body.appendChild(el);
+            }
+            el.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i>${escapeHtml(message)}`;
+        }
+
+        function saveBizToStorage() {}
+
+        function routeByUrlParams() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const mode = urlParams.get('mode');
+            if (mode === 'customer') showView('customerView');
+            else if (mode === 'admin') showView('adminView');
+            else showView('setupView');
+        }
+
+        function showView(viewId) {
+            document.getElementById('setupView').classList.add('hidden');
+            document.getElementById('adminView').classList.add('hidden');
+            document.getElementById('customerView').classList.add('hidden');
+            const navVendor = document.getElementById('vendorNavActions');
+            const navCustomer = document.getElementById('customerNavEntrance');
+            if (viewId === 'adminView') {
+                document.getElementById('adminView').classList.remove('hidden');
+                navVendor.classList.remove('hidden'); navCustomer.classList.add('hidden');
+            } else if (viewId === 'customerView') {
+                document.getElementById('customerView').classList.remove('hidden');
+                navVendor.classList.add('hidden'); navCustomer.classList.remove('hidden');
+            } else {
+                document.getElementById('setupView').classList.remove('hidden');
+                navVendor.classList.add('hidden'); navCustomer.classList.remove('hidden');
+            }
+            renderViews();
+        }
+
+        function goHome() { const url=window.location.origin+window.location.pathname; window.history.pushState({},'',url); routeByUrlParams(); }
+        function handleCreateQueue(e){e.preventDefault();window.history.pushState({},'',window.location.pathname+'?mode=admin');showView('adminView');openQRModal();}
+
+        async function callQueue(id) {
+            if (!db) return showCloudError('ยังไม่ได้เชื่อมต่อ Firebase');
+            try {
+                const current = queues.find(q=>q.status==='called');
+                const batch = db.batch();
+                if (current && current.id !== id) batch.update(queuesCollection().doc(current.id), {status:'waiting',updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                const target = queues.find(q=>q.id===id);
+                batch.update(queuesCollection().doc(id), {status:'called',calledAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                await batch.commit();
+                playChimeSound();
+                if (target) setTimeout(()=>speakQueue(target.number),450);
+            } catch(e){ showCloudError('เรียกคิวไม่สำเร็จ: '+e.message); }
+        }
+
+        async function completeQueue(id){try{await updateQueue(id,'completed');}catch(e){showCloudError(e.message)}}
+        async function cancelQueue(id){try{await updateQueue(id,'cancelled');}catch(e){showCloudError(e.message)}}
+
+        async function handleCustomerSubmit(e) {
+            e.preventDefault();
+            if (!db) return showCloudError('ยังไม่ได้เชื่อมต่อ Firebase กรุณาตั้งค่า config.js');
+            const name=document.getElementById('custName').value.trim();
+            const phone=document.getElementById('custPhone').value.trim();
+            const note=document.getElementById('custNote').value.trim();
+            const payment=document.querySelector('input[name="paymentOption"]:checked').value;
+            try {
+                const id=await createQueueCloud({name,phone,note,payment});
+                myTicketId=id;
+                localStorage.setItem(STORAGE_KEY_MY_TICKET,myTicketId);
+                document.getElementById('bookingForm').reset();
+            } catch(e) { showCloudError('รับคิวไม่สำเร็จ: '+e.message); }
+        }
+
+        function resetCustomerTicket(){localStorage.removeItem(STORAGE_KEY_MY_TICKET);myTicketId=null;renderCustomerTicket();}
+
+        function openQRModal(){
+            document.getElementById('qrModal').classList.remove('hidden');
+            document.getElementById('qrBizTitleDisplay').innerText=bizInfo.name;
+            const customerUrl=window.location.origin+window.location.pathname+'?mode=customer';
+            const container=document.getElementById('qrcodeCanvas'); container.innerHTML='';
+            new QRCode(container,{text:customerUrl,width:220,height:220,colorDark:'#047857',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.H});
+            const link=document.getElementById('customerQrLink'); if(link) link.value=customerUrl;
+        }
+        function closeQRModal(){document.getElementById('qrModal').classList.add('hidden');}
+        function promptAdminPin(){document.getElementById('inputAdminPin').value='';document.getElementById('pinErrorText').classList.add('hidden');document.getElementById('pinModal').classList.remove('hidden');setTimeout(()=>document.getElementById('inputAdminPin').focus(),100);}
+        function closePinModal(){document.getElementById('pinModal').classList.add('hidden');}
+        function handlePinCheck(e){e.preventDefault();const pinVal=document.getElementById('inputAdminPin').value.trim();if(pinVal===bizInfo.pin){closePinModal();const newUrl=window.location.pathname+'?mode=admin';window.history.pushState({},'',newUrl);showView('adminView');}else document.getElementById('pinErrorText').classList.remove('hidden');}
+        function openCustomerTab(){window.open(window.location.origin+window.location.pathname+'?mode=customer','_blank');}
+        async function copyCustomerLink(){const custUrl=window.location.origin+window.location.pathname+'?mode=customer';try{await navigator.clipboard.writeText(custUrl);alert('คัดลอกลิงก์สำหรับจองคิวเรียบร้อยแล้ว!')}catch(e){alert(custUrl)}}
+        function downloadQR(){const box=document.getElementById('qrcodeCanvas'),canvas=box.querySelector('canvas'),img=box.querySelector('img');let src='';if(canvas)src=canvas.toDataURL('image/png');else if(img)src=img.src;if(!src)return alert('ยังสร้าง QR ไม่เสร็จ');const a=document.createElement('a');a.href=src;a.download=`${SHOP_ID}-queue-qr.png`;document.body.appendChild(a);a.click();a.remove();}
+
+        async function resetAllQueuesConfirm(){
+            if(!db) return showCloudError('ยังไม่ได้เชื่อมต่อ Firebase');
+            if(!confirm('คุณต้องการล้างข้อมูลคิวของวันนี้ทั้งหมดใช่หรือไม่?')) return;
+            try {
+                const snap=await queuesCollection().where('serviceDate','==',currentDateKey).get();
+                let batch=db.batch(), count=0;
+                snap.docs.forEach(doc=>{batch.delete(doc.ref);count++;if(count===450){batch.commit();batch=db.batch();count=0;}});
+                if(count) await batch.commit();
+                await metaDoc().set({lastSeq:0,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+                localStorage.removeItem(STORAGE_KEY_MY_TICKET);myTicketId=null;
+            } catch(e){showCloudError('ล้างคิวไม่สำเร็จ: '+e.message)}
+        }
+
+        function renderViews() {
+            renderAdminDashboard();
+            renderCustomerTicket();
+        }
+
+        function renderAdminDashboard() {
+            document.getElementById('adminBizNameTag').innerText = bizInfo.name;
+            document.getElementById('adminBizTitle').innerText = bizInfo.name;
+
+            const waitingList = queues.filter(q => q.status === 'waiting' || q.status === 'called');
+            const completedList = queues.filter(q => q.status === 'completed');
+
+            // Stats
+            document.getElementById('statWaiting').innerText = `${waitingList.length} คิว`;
+            document.getElementById('statCompleted').innerText = `${completedList.length} คิว`;
+            document.getElementById('statTotal').innerText = `${queues.length} คิว`;
+
+            // Active Called Card
+            const currentlyCalled = queues.find(q => q.status === 'called');
+            const callingNumEl = document.getElementById('currentCallingNumber');
+            const callingNameEl = document.getElementById('currentCallingName');
+            const actionBox = document.getElementById('callingActionBox');
+
+            if (currentlyCalled) {
+                callingNumEl.innerText = currentlyCalled.number;
+                callingNameEl.innerText = `${currentlyCalled.name} (${currentlyCalled.phone})`;
+                actionBox.classList.remove('hidden');
+                document.getElementById('btnRecallCurrent').onclick = () => callQueue(currentlyCalled.id);
+                document.getElementById('btnCompleteCurrent').onclick = () => completeQueue(currentlyCalled.id);
+            } else {
+                callingNumEl.innerText = '--';
+                callingNameEl.innerText = 'ยังไม่มีการเรียกคิว';
+                actionBox.classList.add('hidden');
+            }
+
+            // Render Queue List (Ordered First-In to Last-In)
+            const container = document.getElementById('adminQueueContainer');
+            if (waitingList.length === 0) {
+                container.innerHTML = `
+                    <div class="p-12 text-center text-slate-400">
+                        <i class="fa-solid fa-inbox text-4xl mb-3 block opacity-50"></i>
+                        <p class="text-sm font-semibold">ไม่มีคิวที่กำลังรออยู่ขณะนี้</p>
+                    </div>
+                `;
+            } else {
+                container.innerHTML = waitingList.map((q, index) => {
+                    const isCalled = q.status === 'called';
+                    const timeAgo = formatTime(q.createdAt);
+
+                    return `
+                        <div class="p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 transition ${isCalled ? 'bg-amber-50/70' : 'hover:bg-slate-50/80'}">
+                            <!-- Left Info -->
+                            <div class="flex items-start gap-4">
+                                <div class="w-14 h-14 rounded-2xl ${isCalled ? 'bg-amber-500 text-white pulse-glow' : 'bg-emerald-100 text-emerald-800'} flex flex-col items-center justify-center font-black shadow-sm flex-shrink-0">
+                                    <span class="text-[10px] opacity-75">ลำดับ #${index + 1}</span>
+                                    <span class="text-base leading-tight">${q.number}</span>
+                                </div>
+                                <div class="space-y-1">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <h4 class="font-bold text-slate-800 text-base">${escapeHtml(q.name)}</h4>
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${q.payment === 'เงินสด' ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'}">
+                                            ${q.payment}
+                                        </span>
+                                    </div>
+                                    <p class="text-xs text-slate-500 flex items-center gap-3">
+                                        <span><i class="fa-solid fa-phone text-slate-400 mr-1"></i>${q.phone}</span>
+                                        <span><i class="fa-regular fa-clock text-slate-400 mr-1"></i>${timeAgo}</span>
+                                    </p>
+                                    ${q.note ? `<p class="text-xs text-amber-800 bg-amber-50 border border-amber-200/80 px-2 py-1 rounded-lg inline-block mt-1 font-medium"><i class="fa-regular fa-sticky-note mr-1"></i>${escapeHtml(q.note)}</p>` : ''}
+                                </div>
+                            </div>
+
+                            <!-- Right Controls -->
+                            <div class="flex items-center gap-2 w-full sm:w-auto justify-end pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                                <button onclick="callQueue('${q.id}')" class="${isCalled ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white text-xs font-bold px-3.5 py-2.5 rounded-xl transition flex items-center gap-1.5 shadow-sm">
+                                    <i class="fa-solid fa-bullhorn"></i>
+                                    <span>${isCalled ? 'เรียกซ้ำ' : 'เรียกคิว'}</span>
+                                </button>
+                                
+                                <a href="tel:${q.phone}" class="bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold px-3.5 py-2.5 rounded-xl transition flex items-center gap-1.5">
+                                    <i class="fa-solid fa-phone"></i>
+                                    <span>โทรตาม</span>
+                                </a>
+
+                                <button onclick="completeQueue('${q.id}')" title="บริการเสร็จสิ้น" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold p-2.5 rounded-xl transition">
+                                    <i class="fa-solid fa-check"></i>
+                                </button>
+                                
+                                <button onclick="cancelQueue('${q.id}')" title="ยกเลิกคิว" class="bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-medium p-2.5 rounded-xl transition">
+                                    <i class="fa-solid fa-xmark"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            renderHistoryList();
+        }
+
+        function renderHistoryList() {
+            const container = document.getElementById('historyListContainer');
+            if (queues.length === 0) {
+                container.innerHTML = `<p class="text-slate-400 text-center py-4">ยังไม่มีข้อมูลในระบบ</p>`;
+                return;
+            }
+
+            container.innerHTML = queues.slice().reverse().map(q => `
+                <div class="p-2.5 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-between gap-2">
+                    <div>
+                        <div class="font-bold text-slate-800">${q.number} - ${escapeHtml(q.name)}</div>
+                        <div class="text-[11px] text-slate-400">${q.phone} | ${q.payment}</div>
+                    </div>
+                    <div>${getBadgeStatus(q.status)}</div>
+                </div>
+            `).join('');
+        }
+
+        function getBadgeStatus(status) {
+            switch(status) {
+                case 'waiting': return `<span class="px-2 py-0.5 bg-amber-100 text-amber-800 font-bold rounded-full text-[10px]">รอคิว</span>`;
+                case 'called': return `<span class="px-2 py-0.5 bg-sky-100 text-sky-800 font-bold rounded-full text-[10px]">กำลังเรียก</span>`;
+                case 'completed': return `<span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded-full text-[10px]">เสร็จสิ้น</span>`;
+                case 'cancelled': return `<span class="px-2 py-0.5 bg-rose-100 text-rose-800 font-bold rounded-full text-[10px]">ยกเลิก</span>`;
+                default: return '';
+            }
+        }
+
+        function renderCustomerTicket() {
+            document.getElementById('customerFormBizTitle').innerText = bizInfo.name;
+
+            const formStep = document.getElementById('customerFormStep');
+            const ticketStep = document.getElementById('customerTicketStep');
+
+            const myTicket = queues.find(q => q.id === myTicketId);
+
+            if (!myTicket || myTicket.status === 'cancelled' || myTicket.status === 'completed') {
+                formStep.classList.remove('hidden');
+                ticketStep.classList.add('hidden');
+                return;
+            }
+
+            formStep.classList.add('hidden');
+            ticketStep.classList.remove('hidden');
+
+            // Populate Ticket Details
+            document.getElementById('ticketQueueNumber').innerText = myTicket.number;
+            document.getElementById('ticketCustomerName').innerText = `คุณ ${myTicket.name}`;
+            document.getElementById('ticketPhone').innerText = myTicket.phone;
+            document.getElementById('ticketPayment').innerText = myTicket.payment;
+            document.getElementById('ticketNote').innerText = myTicket.note || '-';
+            document.getElementById('ticketTime').innerText = new Date(myTicket.createdAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+
+            // Calculate Positions
+            const waitingList = queues.filter(q => q.status === 'waiting' || q.status === 'called');
+            const myIndex = waitingList.findIndex(q => q.id === myTicketId);
+            const queuesAhead = myIndex > 0 ? myIndex : 0;
+
+            document.getElementById('ticketQueuesAhead').innerText = `${queuesAhead} คิว`;
+
+            const currentlyCalled = queues.find(q => q.status === 'called');
+            document.getElementById('ticketCurrentServing').innerText = currentlyCalled ? currentlyCalled.number : (waitingList[0] ? waitingList[0].number : '--');
+
+            const headerBg = document.getElementById('ticketHeaderBg');
+            const statusBadge = document.getElementById('ticketStatusBadge');
+            const alertBox = document.getElementById('ticketCalledAlert');
+
+            if (myTicket.status === 'called') {
+                headerBg.className = "bg-amber-500 p-7 text-white text-center space-y-2 relative transition-all duration-300";
+                statusBadge.innerHTML = `<i class="fa-solid fa-bullhorn mr-1"></i> ถึงคิวของคุณแล้ว!`;
+                alertBox.classList.remove('hidden');
+            } else {
+                headerBg.className = "bg-emerald-600 p-7 text-white text-center space-y-2 relative transition-all duration-300";
+                statusBadge.innerHTML = `<i class="fa-solid fa-clock mr-1"></i> กำลังรอคิวของคุณ`;
+                alertBox.classList.add('hidden');
+            }
+        }
+
+        function exportCSV() {
+            if (queues.length === 0) {
+                alert('ยังไม่มีข้อมูลคิวสำหรับ Export');
+                return;
+            }
+
+            let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
+            csvContent += "ลำดับคิว,ชื่อลูกค้า,เบอร์โทรศัพท์,หมายเหตุ,การชำระเงิน,สถานะ,เวลาจอง\n";
+
+            queues.forEach(q => {
+                csvContent += `"${q.number}","${q.name}","${q.phone}","${q.note || ''}","${q.payment}","${q.status}","${q.createdAt}"\n`;
+            });
+
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `tappyline_queues_${new Date().toISOString().slice(0,10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // Firebase-powered helpers below.
+        function escapeHtml(str){return (str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+        function formatTime(isoStr){try{return new Date(isoStr).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});}catch(e){return ''}}
+    </script>
+</body>
+</html>
